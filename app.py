@@ -274,6 +274,7 @@ def helmet(team, flip):
 
 
 st.html("""<style>
+html,body,[data-testid="stAppViewContainer"]{overflow-anchor:none!important}
 .stApp{background:#0c1019;color:#f6f4ed}
 [data-testid="stHeader"]{background:transparent}
 .block-container{max-width:none!important;padding:0 0 4rem!important}
