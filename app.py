@@ -41,3 +41,15 @@ def logo(team_id):
         return path.read_bytes()
     with urlopen(f"https://a.espncdn.com/i/teamlogos/ncaa/500/{team_id}.png", timeout=4) as response:
         data = response.read()
+    if not data.startswith(b"\x89PNG"):
+        raise ValueError("Invalid logo")
+    return data
+
+kits = {}
+for line in """
+Air Force|AF 003594 ffffff 2005
+Akron|Z 041e42 c5b783 2006
+Alabama|A 9e1b32 ffffff 333
+App State|APP 000000 ffcd00 2026
+Arizona|A cc0033 003366 12
+"~/Documents/portfolio/cfp-predictor-app-fixed.py" 492L, 22786B                                  
