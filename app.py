@@ -316,169 +316,175 @@ overflow-wrap:anywhere;text-wrap:balance}
 .track{border-radius:5px;overflow:hidden;display:flex;height:14px;margin:10px 0;background:#fff;gap:3px}
 .stApp [data-testid=stExpander] details{background:#171e2a;color:white}
 </style>""")
-state = st.session_state
-state.setdefault("home", "BYU")
-state.setdefault("away", "Utah")
-state.setdefault("kick", 15*60)
-state.setdefault("neutral", False)
+# Keep widget interactions inside a fragment so Streamlit updates this app
+# without rerunning the full page and moving the browser viewport.
+@st.fragment
+def app_body():
+    state = st.session_state
+    state.setdefault("home", "BYU")
+    state.setdefault("away", "Utah")
+    state.setdefault("kick", 15*60)
+    state.setdefault("neutral", False)
 
 
-def clear():
-    state.pop("forecast", None)
+    def clear():
+        state.pop("forecast", None)
 
 
-def swap():
-    state.home, state.away = state.away, state.home
-    clear()
+    def swap():
+        state.home, state.away = state.away, state.home
+        clear()
 
 
-def clock(minutes):
-    hour, minute = divmod(minutes, 60)
-    return f"{hour % 12 or 12}:{minute:02d} {'a.m.' if hour < 12 else 'p.m.'}"
+    def clock(minutes):
+        hour, minute = divmod(minutes, 60)
+        return f"{hour % 12 or 12}:{minute:02d} {'a.m.' if hour < 12 else 'p.m.'}"
 
 
-def panel(team, right):
-    color = kits.get(team, ["", "374965"])[1]
-    odds = ""
+    def panel(team, right):
+        color = kits.get(team, ["", "374965"])[1]
+        odds = ""
+        if "forecast" in state:
+            key = "home_prob" if right else "away_prob"
+            odds = f'<em>{state.forecast[key]:.2%}</em>'
+        role = ("HOME" if right else "AWAY") if not state.neutral else "NEUTRAL"
+        return f"""<div class="side" style="--kit:#{color}"><small>{role}</small>
+        <img alt="{escape(team)} helmet" src="{helmet(team, right)}">
+        <strong>{escape(team)}</strong>{odds}</div>"""
+
+
+    stage = st.empty()
+    with st.container(key="controls"):
+        left, right = st.columns(2)
+        left.selectbox("Away team", teams, key="away", on_change=clear)
+        right.selectbox("Home team", teams, key="home", on_change=clear)
+        a, b, c, d = st.columns([1.05,1,1.25,1.55], vertical_alignment="bottom")
+        a.button("⇄  Swap teams", on_click=swap, width="stretch")
+        b.checkbox("Neutral site", key="neutral", on_change=clear)
+        c.selectbox("Local kickoff", list(range(0,1440,15)), format_func=clock, key="kick", on_change=clear)
+        same = state.home == state.away
+        calculate = d.button("Calculate win chances", type="primary", width="stretch", disabled=same)
+        hour = state.kick // 60
+        if same:
+            st.warning("Choose two different teams.")
+        elif calculate:
+            try:
+                state.forecast = predict_matchup(state.home, state.away, state.neutral, hour)
+            except ValueError as error:
+                st.error(str(error))
+
+        if "forecast" in state:
+            r = state.forecast
+            p = r["away_prob"]
+            colors = [kits.get(t, ["", "374965"])[1] for t in (state.away, state.home)]
+            if colors[0] == colors[1]:
+                colors[1] = "bccddd"
+            st.html(f"""<div class="probs"><span>{escape(state.away)} · {p:.2%}</span>
+            <span>{1-p:.2%} · {escape(state.home)}</span></div>
+            <div class="track"><div style="background:#{colors[0]};flex:{p}"></div>
+            <div style="background:#{colors[1]};flex:{1-p}"></div></div>""")
+            if state.neutral:
+                st.caption("Both teams are scored in each position and the two estimates are averaged to remove the effect of listing order.")
+
+
     if "forecast" in state:
-        key = "home_prob" if right else "away_prob"
-        odds = f'<em>{state.forecast[key]:.2%}</em>'
-    role = ("HOME" if right else "AWAY") if not state.neutral else "NEUTRAL"
-    return f"""<div class="side" style="--kit:#{color}"><small>{role}</small>
-    <img alt="{escape(team)} helmet" src="{helmet(team, right)}">
-    <strong>{escape(team)}</strong>{odds}</div>"""
+        probability = max(r["home_prob"], r["away_prob"])
+        title = "Even matchup" if abs(probability - .5) < 1e-10 else (
+            f'<small>Projected Winner</small>{escape(r["winner"])}'
+        )
+        center = f'<div class="winner" role="status">{title}<b>{probability:.2%}</b></div>'
+        board_class = "board result"
+    else:
+        matchup_label = "VS" if state.neutral else "AT"
+        center = f'<span class="vs">{matchup_label}</span>'
+        board_class = "board"
 
-
-stage = st.empty()
-with st.container(key="controls"):
-    left, right = st.columns(2)
-    left.selectbox("Away team", teams, key="away", on_change=clear)
-    right.selectbox("Home team", teams, key="home", on_change=clear)
-    a, b, c, d = st.columns([1.05,1,1.25,1.55], vertical_alignment="bottom")
-    a.button("⇄  Swap teams", on_click=swap, width="stretch")
-    b.checkbox("Neutral site", key="neutral", on_change=clear)
-    c.selectbox("Local kickoff", list(range(0,1440,15)), format_func=clock, key="kick", on_change=clear)
-    same = state.home == state.away
-    calculate = d.button("Calculate win chances", type="primary", width="stretch", disabled=same)
-    hour = state.kick // 60
-    if same:
-        st.warning("Choose two different teams.")
-    elif calculate:
-        try:
-            state.forecast = predict_matchup(state.home, state.away, state.neutral, hour)
-        except ValueError as error:
-            st.error(str(error))
-
-    if "forecast" in state:
-        r = state.forecast
-        p = r["away_prob"]
-        colors = [kits.get(t, ["", "374965"])[1] for t in (state.away, state.home)]
-        if colors[0] == colors[1]:
-            colors[1] = "bccddd"
-        st.html(f"""<div class="probs"><span>{escape(state.away)} · {p:.2%}</span>
-        <span>{1-p:.2%} · {escape(state.home)}</span></div>
-        <div class="track"><div style="background:#{colors[0]};flex:{p}"></div>
-        <div style="background:#{colors[1]};flex:{1-p}"></div></div>""")
-        if state.neutral:
-            st.caption("Both teams are scored in each position and the two estimates are averaged to remove the effect of listing order.")
-
-
-if "forecast" in state:
-    probability = max(r["home_prob"], r["away_prob"])
-    title = "Even matchup" if abs(probability - .5) < 1e-10 else (
-        f'<small>Projected Winner</small>{escape(r["winner"])}'
+    stage.html(
+        f'<div class="{board_class}"><h1>College Football Matchup Predictor</h1>'
+        + panel(state.away, False) + panel(state.home, True)
+        + center + '</div>'
     )
-    center = f'<div class="winner" role="status">{title}<b>{probability:.2%}</b></div>'
-    board_class = "board result"
-else:
-    matchup_label = "VS" if state.neutral else "AT"
-    center = f'<span class="vs">{matchup_label}</span>'
-    board_class = "board"
 
-stage.html(
-    f'<div class="{board_class}"><h1>College Football Matchup Predictor</h1>'
-    + panel(state.away, False) + panel(state.home, True)
-    + center + '</div>'
-)
-
-with st.container(key="details"):
-    st.divider()
-    st.subheader("Head-to-head")
-    st.markdown(
-        "**What is an Elo rating?** Elo estimates a team’s strength relative to other teams. "
-        "A win raises its rating and a loss lowers it. Beating a strong favorite earns more points "
-        "than beating a heavy underdog."
-    )
-    st.write(
-        "For example, a team rated 1,800 has a 100-point Elo advantage over a team rated 1,700. "
-        "That gap measures relative strength and doesn’t predict the score. The model combines it "
-        "with recent results, schedule strength and game conditions to estimate win chances."
-    )
-    stats = {
-        "Elo Rating": "elo",
-        "Points Per Game": "avg_points_scored",
-        "Points Allowed": "avg_points_allowed",
-        "Win Percentage": "win_pct",
-        "Strength of Schedule": "strength_of_schedule",
-        "Last 5 Win Percentage": "last_5_win_pct",
-        "Last 5 Point Differential": "last_5_point_diff",
-        "Home Win Streak": "home_win_streak",
-        "Away Win Streak": "away_win_streak",
-        "Home Night Win Percentage": "home_night_win_pct",
-        "Away Night Win Percentage": "away_night_win_pct"
-    }
+    with st.container(key="details"):
+        st.divider()
+        st.subheader("Head-to-head")
+        st.markdown(
+            "**What is an Elo rating?** Elo estimates a team’s strength relative to other teams. "
+            "A win raises its rating and a loss lowers it. Beating a strong favorite earns more points "
+            "than beating a heavy underdog."
+        )
+        st.write(
+            "For example, a team rated 1,800 has a 100-point Elo advantage over a team rated 1,700. "
+            "That gap measures relative strength and doesn’t predict the score. The model combines it "
+            "with recent results, schedule strength and game conditions to estimate win chances."
+        )
+        stats = {
+            "Elo Rating": "elo",
+            "Points Per Game": "avg_points_scored",
+            "Points Allowed": "avg_points_allowed",
+            "Win Percentage": "win_pct",
+            "Strength of Schedule": "strength_of_schedule",
+            "Last 5 Win Percentage": "last_5_win_pct",
+            "Last 5 Point Differential": "last_5_point_diff",
+            "Home Win Streak": "home_win_streak",
+            "Away Win Streak": "away_win_streak",
+            "Home Night Win Percentage": "home_night_win_pct",
+            "Away Night Win Percentage": "away_night_win_pct"
+        }
 
 
-    def format_stat(key, value):
+        def format_stat(key, value):
 
-        if pd.isna(value):
-            return "N/A"
+            if pd.isna(value):
+                return "N/A"
 
-        if "pct" in key:
-            return f"{value:.1%}"
+            if "pct" in key:
+                return f"{value:.1%}"
 
-        if "streak" in key or key == "elo":
-            return f"{value:.0f}"
+            if "streak" in key or key == "elo":
+                return f"{value:.0f}"
 
-        return f"{value:.2f}"
+            return f"{value:.2f}"
 
 
-    if not same:
-        table = {"Statistic": list(stats)}
-        for team in [state.away, state.home]:
-            row = get_team_stats(team)
-            table[team] = [format_stat(key, row[key]) for key in stats.values()]
-        st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height=430)
+        if not same:
+            table = {"Statistic": list(stats)}
+            for team in [state.away, state.home]:
+                row = get_team_stats(team)
+                table[team] = [format_stat(key, row[key]) for key in stats.values()]
+            st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch", height=430)
 
-    st.divider()
-    st.subheader("How the predictor works")
-    st.markdown("""
-**Learning from past games**  
-For each game, the model compares 12 pregame features, including the teams’ Elo ratings, scoring averages, recent form, schedule strength, home advantage and kickoff time. It learns from the results of past games to estimate the chance that each team wins.
-
-**Combining two predictions**  
-Logistic regression learns how each feature shifts the odds. A random forest averages predictions from many decision trees, which can capture how features interact. We tested different blends on past seasons and chose the one with the lowest log loss. The final forecast gives **70% weight to logistic regression and 30% to the random forest**. If they give a team 60% and 50% chances, respectively, the combined forecast is **57%**.
-    """)
-    st.subheader("How accurate was it?")
-    st.write(
-        f"The model trained on games through 2024 picked the winner in **{model_package['holdout_accuracy']:.2%}** "
-        "of 2025 test games, compared with **70.54%** for picking the team with the higher Elo rating. "
-        "That’s about 72 correct picks per 100 games across the test season."
-    )
-    a,b,c = st.columns(3)
-    a.metric("Accuracy", f"{model_package['holdout_accuracy']:.2%}")
-    b.metric("Log loss", f"{model_package['holdout_log_loss']:.5f}")
-    c.metric("Brier score", f"{model_package['holdout_brier_score']:.5f}")
-    st.caption("These results describe the 2025 test. The current predictor was retrained later and includes a neutral-site adjustment.")
-    with st.expander("What do accuracy, log loss and Brier score mean?"):
+        st.divider()
+        st.subheader("How the predictor works")
         st.markdown("""
-    **Accuracy** is the fraction of games where the predicted winner won. A 51% pick and a 99% pick count equally here.
+    **Learning from past games**  
+    For each game, the model compares 12 pregame features, including the teams’ Elo ratings, scoring averages, recent form, schedule strength, home advantage and kickoff time. It learns from the results of past games to estimate the chance that each team wins.
 
-    **Log loss** averages the negative natural logarithm of the probability assigned to the actual winner. Confident misses are costly. If BYU gets a 70% chance, the loss is 0.357 if BYU wins and 1.204 if BYU loses.
+    **Combining two predictions**  
+    Logistic regression learns how each feature shifts the odds. A random forest averages predictions from many decision trees, which can capture how features interact. We tested different blends on past seasons and chose the one with the lowest log loss. The final forecast gives **70% weight to logistic regression and 30% to the random forest**. If they give a team 60% and 50% chances, respectively, the combined forecast is **57%**.
+        """)
+        st.subheader("How accurate was it?")
+        st.write(
+            f"The model trained on games through 2024 picked the winner in **{model_package['holdout_accuracy']:.2%}** "
+            "of 2025 test games, compared with **70.54%** for picking the team with the higher Elo rating. "
+            "That’s about 72 correct picks per 100 games across the test season."
+        )
+        a,b,c = st.columns(3)
+        a.metric("Accuracy", f"{model_package['holdout_accuracy']:.2%}")
+        b.metric("Log loss", f"{model_package['holdout_log_loss']:.5f}")
+        c.metric("Brier score", f"{model_package['holdout_brier_score']:.5f}")
+        st.caption("These results describe the 2025 test. The current predictor was retrained later and includes a neutral-site adjustment.")
+        with st.expander("What do accuracy, log loss and Brier score mean?"):
+            st.markdown("""
+        **Accuracy** is the fraction of games where the predicted winner won. A 51% pick and a 99% pick count equally here.
 
-    **Brier score** averages the squared difference between the predicted home win probability and the outcome (1 for a home win, 0 for a loss). If BYU is home at 70%, its score for that game is 0.09 if it wins and 0.49 if it loses.
+        **Log loss** averages the negative natural logarithm of the probability assigned to the actual winner. Confident misses are costly. If BYU gets a 70% chance, the loss is 0.357 if BYU wins and 1.204 if BYU loses.
 
-    **Lower is better for both losses.** Perfect forecasts score zero. Always predicting 50–50 gives about 0.693 log loss and 0.25 Brier score. These are averages across games, not the odds for this matchup.
-    """)
+        **Brier score** averages the squared difference between the predicted home win probability and the outcome (1 for a home win, 0 for a loss). If BYU is home at 70%, its score for that game is 0.09 if it wins and 0.49 if it loses.
 
-    st.caption("Team logos and colors via ESPN · Original helmet illustrations · Uniform designs may vary.")
+        **Lower is better for both losses.** Perfect forecasts score zero. Always predicting 50–50 gives about 0.693 log loss and 0.25 Brier score. These are averages across games, not the odds for this matchup.
+        """)
+
+        st.caption("Team logos and colors via ESPN · Original helmet illustrations · Uniform designs may vary.")
+
+app_body()
